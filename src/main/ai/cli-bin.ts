@@ -66,12 +66,20 @@ export function resolveCliBin(bin: string, deps: CliResolveDeps = defaultDeps): 
     const cmd = join(dir, `${bin}.cmd`)
     if (!deps.exists(cmd)) continue
     let script: string | null = null
+    let shimText = ''
     try {
-      script = scriptOfNpmShim(deps.readFile(cmd), dirname(cmd))
+      shimText = deps.readFile(cmd)
+      script = scriptOfNpmShim(shimText, dirname(cmd))
     } catch {
       script = null
     }
     if (script && deps.exists(script)) return { command: findNode(dir, deps), prefixArgs: [script] }
+    // 새 Claude Code 셔틀은 .js 대신 네이티브 .exe 를 직접 부른다(`"%dp0%\...\bin\claude.exe"`)
+    const exeInShim = /"%~?dp0%?\\?([^"]+\.exe)"/.exec(shimText)
+    if (exeInShim) {
+      const target = join(dirname(cmd), exeInShim[1])
+      if (deps.exists(target)) return { command: target, prefixArgs: [] }
+    }
   }
   return { command: bin, prefixArgs: [] }
 }
