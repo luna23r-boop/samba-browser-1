@@ -20,6 +20,7 @@ export type MainView =
   | 'bookmarks'
   | 'phones'
   | 'daangn'
+  | 'sellers'
   | 'extensions'
   | 'automation'
   | 'settings'

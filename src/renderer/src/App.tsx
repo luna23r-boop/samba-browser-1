@@ -13,6 +13,7 @@ import { PersonalInfoPage } from '@renderer/pages/PersonalInfoPage'
 import { BookmarksPage } from '@renderer/pages/BookmarksPage'
 import { PhonesPage } from '@renderer/pages/PhonesPage'
 import { DaangnPage } from '@renderer/pages/DaangnPage'
+import { SellersPage } from '@renderer/pages/SellersPage'
 import { ExtensionsPage } from '@renderer/pages/ExtensionsPage'
 import { AutomationPage } from '@renderer/pages/AutomationPage'
 import { SettingsPage } from '@renderer/pages/SettingsPage'
@@ -162,6 +163,8 @@ export default function App(): React.JSX.Element {
             <PhonesPage />
           ) : view === 'daangn' ? (
             <DaangnPage />
+          ) : view === 'sellers' ? (
+            <SellersPage />
           ) : view === 'extensions' ? (
             <ExtensionsPage />
           ) : view === 'automation' ? (

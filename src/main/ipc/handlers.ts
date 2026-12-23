@@ -154,6 +154,7 @@ import { PhoneRepo } from '../phone/repo'
 import { PhoneService } from '../phone/service'
 import { registerPhoneScreenIpc } from '../phone/screen-ipc'
 import { DaangnAccountView } from '../daangn/account-view'
+import { registerSellers } from '../sellers/register'
 import { registerDaangnIpc } from '../daangn/register'
 import { DaangnRepo } from '../daangn/repo'
 import { DaangnService } from '../daangn/service'
@@ -2015,6 +2016,26 @@ export function registerIpc(
     if (daangnHidden && !daangnHidden.isDestroyed()) daangnHidden.destroy()
   })
   // === 당근 통합 채팅함 끝 ===============================================================
+
+  // === 판매처 ==========================================================================
+  const sellers = registerSellers({
+    handle: handleFromRenderer,
+    handleWin: (channel, fn) =>
+      handleFromRendererWin(channel, (entry, ...args) => fn(entry.win, ...(args as never)) as never),
+    send,
+    appWindow: () => {
+      try {
+        return windows.primary().win
+      } catch {
+        return null
+      }
+    }
+  })
+  windows.onClosed((_entry, remaining) => {
+    if (remaining.length === 0) sellers.dispose()
+  })
+  onShutdown(() => sellers.dispose())
+  // === 판매처 끝 =======================================================================
 
   // === 화면 번역 · 이미지 번역 =========================================================
   const translate = registerTranslate({

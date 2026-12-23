@@ -23,6 +23,7 @@ export const SIDEBAR_ITEMS = [
   { key: 'browser', view: 'browser' },
   { key: 'tasks', view: 'tasks' },
   { key: 'daangn', view: 'daangn' },
+  { key: 'sellers', view: 'sellers' },
   { key: 'logs', view: 'logs' }
 ] as const satisfies readonly { key: string; view: string }[]
 

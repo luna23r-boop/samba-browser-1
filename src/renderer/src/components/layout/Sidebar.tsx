@@ -1,6 +1,6 @@
 import type React from 'react'
 import { useTranslation } from 'react-i18next'
-import { Globe, ListChecks, MessageCircle, PanelLeft, ScrollText, Settings } from 'lucide-react'
+import { Globe, ListChecks, MessageCircle, PanelLeft, ScrollText, Settings, Store } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import logo from '@renderer/assets/logo.png'
 import { useUiStore, type MainView } from '@renderer/stores/uiStore'
@@ -17,6 +17,7 @@ const ICONS: Record<(typeof SIDEBAR_ITEMS)[number]['key'], typeof Globe> = {
   browser: Globe,
   tasks: ListChecks,
   daangn: MessageCircle,
+  sellers: Store,
   logs: ScrollText
 }
 
