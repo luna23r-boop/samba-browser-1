@@ -36,6 +36,8 @@ def unpad_letter_size(text: str) -> str:
 
 _KO_COLOR = {
     '블랙': 'black', '검정': 'black', '백홍색': 'white', '화이트': 'white', '흰색': 'white', '그레이': 'grey', '회색': 'grey',
+    # 멜란지(헤더드 회색 계열) — 몰라서 블랙 주문에 '라이트 멜란지' 상품을 같은 색으로 받았다(실기 2026-12-21 21315241420323299)
+    '멜란지': 'grey', '멜랑지': 'grey',
     '베이지': 'beige', '네이비': 'navy', '아이보리': 'ivory', '샌드': 'sand', '크림': 'cream', '코코아': 'cocoa',
     '초코': 'choco', '체스트넛': 'chestnut', '브라운': 'brown', '카키': 'khaki', '블루': 'blue', '그린': 'green',
     '핑크': 'pink', '레드': 'red', '차콜': 'charcoal', '퍼플': 'purple', '옐로우': 'yellow', '오렌지': 'orange',
@@ -96,6 +98,8 @@ def paid_option_matches(wanted: object, actual: object) -> bool:
     # 판매 옵션의 '상세 이미지 참조'·'상세페이지 참고' 는 색상 자리를 비운 안내 글자다 — 값이 아니다
     # (실기 2026-11-05 4298 '상세 이미지 참조 L' ↔ 'BLACK · L', 11-04 4153·4162·4202·4261 같은 꼴)
     wanted = re.sub(r'상세\s*(?:이미지|페이지)?\s*(?:참조|참고)', ' ', str(wanted or '')).strip()
+    # 포이즌이 덧붙인 판매국·포장 안내는 옵션이 아니다('블랙 LXL 미국 버전' ↔ 'LXL', 실기 2026-12-22 8959)
+    wanted = re.sub(r'(?:미국|한국|일본|유럽)\s*버전|포장\s*미포함', ' ', wanted).strip()
     # 노스페이스 여성 '085(WS)' 의 W 는 여성 표시 — S 로 본다(실기 2026-11-15 21315226315593299 '핑크 S')
     # 주문 쪽도 같은 변환을 해야 동일한 '94(WXL)'끼리 불일치하지 않는다.
     wanted = re.sub(r'(?<=\()W(?=(?:XS|S|M|L|XL|XXL)\))', '', wanted)
