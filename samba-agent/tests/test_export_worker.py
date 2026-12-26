@@ -413,6 +413,35 @@ def test_인증_창은_시도_횟수에_넣지_않고_한_번만_알린다(queue
     assert alerts == [('emp', '샵마인 관리자 추가인증 창')]
 
 
+def test_막힘_알림은_풀리기_전까지_다시_띄우지_않고_풀린_뒤_다시_막히면_한_번_더(queue, monkeypatch):
+    adapter = FakeAdapter()
+    adapter.read_error = AdapterRetry(ExportFail.BLOCKED, 'EMP 주문관리 그리드가 화면에 없다')
+    queue.enqueue('E1', 'emp', 1000, 0)
+    alerts: list[tuple[str, str]] = []
+    w = worker(
+        queue,
+        adapter,
+        retry_delay_s=0,
+        on_auth_required=lambda program, detail: alerts.append((program, detail)),
+    )
+    # 몇 시간이 흘러도(예전엔 30분마다 다시 떴다) 막혀 있는 동안은 한 번만
+    t = [0.0]
+    monkeypatch.setattr('samba_agent.export.worker.time.monotonic', lambda: t[0])
+    for _ in range(8):
+        t[0] += 3600
+        w.run_once()
+    assert len(alerts) == 1
+    # 풀려서 기입 성공 → 다시 막히면 그때 한 번 더 알린다
+    adapter.read_error = None
+    adapter.rows['E1'] = EMPTY
+    assert w.run_once().status == 'done'
+    queue.enqueue('E2', 'emp', 1000, 0)
+    adapter.read_error = AdapterRetry(ExportFail.BLOCKED, 'EMP 주문관리 그리드가 화면에 없다')
+    for _ in range(3):
+        w.run_once()
+    assert len(alerts) == 2
+
+
 def test_메모가_있으면_함께_넣고_되읽어_확인한다(queue):
     adapter = FakeAdapter({'A1': EMPTY})
     queue.enqueue('A1', 'emp', 62470, 2300, '202609291041430002')
