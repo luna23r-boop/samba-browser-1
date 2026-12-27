@@ -110,7 +110,9 @@ class ExportWorker:
         self._min_idle_by_target = dict(min_idle_by_target or {})
         # 인증 창이 떠 있을 때 사람에게 알리는 함수(프로그램 이름, 설명). 같은 프로그램은 30분에 한 번만
         self._on_auth_required = on_auth_required
-        self._auth_alerted: dict[str, float] = {}
+        # 막힘 알림을 이미 띄운 프로그램 — 그 프로그램 기입이 한 번 성공할 때까지 다시 띄우지 않는다
+        # (사용자 지시 2026-12-26: 30분마다 반복되던 'EMP 창이 막혀 있다' 알림을 최초 1번만)
+        self._auth_alerted: set[str] = set()
         # 취소 연동 직전 확인 — 그 주문이 지금도 취소 상태인가(True/False, 확인 못 하면 None).
         # 취소중으로 돌렸다가 나중에 이행된 주문을 외부 프로그램에서 취소해 버리지 않게 한다(실기 2026-10-01)
         self._still_cancelling = still_cancelling
@@ -181,6 +183,8 @@ class ExportWorker:
             )
         if outcome.kind == 'done':
             self._queue.done(req.id, outcome.detail)
+            # 기입이 됐다 = 막힘이 풀렸다. 다음에 또 막히면 그때 다시 한 번 알린다
+            self._auth_alerted.discard(req.target.split('_', 1)[0])
         elif outcome.kind == 'retry':
             assert outcome.reason is not None
             self._queue.retry_later(
@@ -214,10 +218,9 @@ class ExportWorker:
 
     def _alert_auth(self, target: str, detail: str) -> None:
         program = target.split('_', 1)[0]
-        now = time.monotonic()
-        if self._on_auth_required is None or now - self._auth_alerted.get(program, -1e9) < 1800:
+        if self._on_auth_required is None or program in self._auth_alerted:
             return
-        self._auth_alerted[program] = now
+        self._auth_alerted.add(program)
         try:
             self._on_auth_required(program, detail)
         except Exception:
