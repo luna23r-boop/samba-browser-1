@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from samba_agent.gateway.commands import Command, parse_command
 from samba_agent.ops.gate import record_approval
 from samba_agent.ops.masking import mask_text
-from samba_agent.queue.db import JobQueue
+from samba_agent.queue.db import CANCEL_REQUESTED_KEY, JobQueue
 from samba_agent.queue.worker import Worker
 from samba_agent.settings import Settings
 
@@ -200,9 +200,13 @@ class SambaBot:
             )
         if cmd.kind == 'cancel' and cmd.order_no:
             job = self.queue.cancel(cmd.order_no)
-            return (
-                f'{cmd.order_no} 취소했습니다' if job else f'{cmd.order_no} 는 취소할 게 없습니다'
-            )
+            if job is None:
+                return f'{cmd.order_no} 는 취소할 게 없습니다'
+            if job.state != 'running':
+                return f'{cmd.order_no} 취소했습니다'
+            if job.options.get(CANCEL_REQUESTED_KEY):
+                return f'{cmd.order_no} 취소 접수 — 지금 도는 중이라 결제 전에 멈춥니다'
+            return f'{cmd.order_no} 는 이미 결제 단계라 취소하지 못했습니다 — 소싱처 주문내역을 확인해 주세요'
         if cmd.kind == 'resume' and cmd.order_no:
             job = self.queue.get(cmd.order_no)
             if job is None:
@@ -262,6 +266,9 @@ class SambaBot:
             return '이미 처리된 승인입니다'
         job = self.worker.resume(order_no, approved=approved, by=user, stage=stage)
         if job is None:
+            still = self.queue.get(order_no)
+            if still is not None and still.state == 'needs_ai' and still.step == pending.step:
+                return '다른 주문을 처리하는 중입니다 — 끝난 뒤 다시 눌러 주세요'
             return '이미 처리된 승인입니다'
         order_no = job.order_no  # 답은 사람이 아는 상품주문번호로
         answer = (
