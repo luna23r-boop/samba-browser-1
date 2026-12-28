@@ -33,6 +33,13 @@ export function keepsAlive(market: string): boolean {
   return !NO_KEEP_ALIVE.includes(market)
 }
 
+/** 사무실 IP 로 직접 호출하면 안 되는(프록시 전용) 판매처. 추가·화면 열기·주소 이동을 막는다 */
+const OFFICE_IP_BLOCKED: readonly string[] = ['lotteon']
+
+export function officeBlocked(market: string): boolean {
+  return OFFICE_IP_BLOCKED.includes(market)
+}
+
 /** 로그인·인증 화면 주소인지. 물음표 뒤(돌아갈 주소)는 보지 않는다 */
 export function isLoginUrl(url: string): boolean {
   try {

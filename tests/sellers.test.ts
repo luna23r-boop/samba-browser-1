@@ -8,6 +8,7 @@ import {
   fromMesibe,
   isLoginUrl,
   keepsAlive,
+  officeBlocked,
   newClaims,
   newOrders,
   ordersToCsv,
@@ -121,6 +122,11 @@ describe('판매처 로그인 유지', () => {
   it('롯데온은 자동으로 접속하지 않는다', () => {
     expect(keepsAlive('lotteon')).toBe(false)
     expect(keepsAlive('coupang')).toBe(true)
+  })
+  it('롯데온은 사무실 IP 직접 접속 금지라 추가·열기를 막는다', () => {
+    expect(officeBlocked('lotteon')).toBe(true)
+    expect(officeBlocked('coupang')).toBe(false)
+    expect(officeBlocked('toss')).toBe(false)
   })
 })
 

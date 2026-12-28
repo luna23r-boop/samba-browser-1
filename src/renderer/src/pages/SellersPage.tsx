@@ -4,6 +4,7 @@ import {
   DEFAULT_SELLER_SETTINGS,
   READ_MINUTES,
   SELLER_MARKETS,
+  officeBlocked,
   type SellerPageKind,
   type SellerSettings,
   type SellerSnapshot
@@ -236,7 +237,7 @@ export function SellersPage(): React.JSX.Element {
             </>
           )}
           <select className={field} value={market} onChange={(e) => setMarket(e.target.value)}>
-            {SELLER_MARKETS.map((m) => (
+            {SELLER_MARKETS.filter((m) => !officeBlocked(m.key)).map((m) => (
               <option key={m.key} value={m.key}>
                 {m.name}
               </option>

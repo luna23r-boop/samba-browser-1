@@ -10,6 +10,7 @@ import {
   fromMesibe,
   isLoginUrl,
   keepsAlive,
+  officeBlocked,
   newClaims,
   newOrders,
   ordersToCsv,
@@ -201,6 +202,8 @@ export class SellerService {
   add(market: string, label: string): SellerSnapshot {
     const m = SELLER_MARKETS.find((x) => x.key === market)
     if (!m) throw new Error('모르는 판매처예요')
+    if (officeBlocked(market))
+      throw new Error(`${m.name}은 사무실 IP 직접 접속 금지라 이 앱에서 열 수 없어요`)
     this.data.accounts.push({
       id: randomUUID(),
       market,
@@ -236,6 +239,7 @@ export class SellerService {
   async show(id: string, win: BrowserWindow, b: SellerBounds): Promise<void> {
     if (this.shown && (this.shown.id !== id || this.shown.win !== win)) this.hide()
     const account = this.account(id)
+    if (officeBlocked(account.market)) return
     const { view } = this.viewOf(id)
     this.shown = { id, win }
     win.contentView.addChildView(view)
@@ -272,6 +276,8 @@ export class SellerService {
 
   async go(id: string, url: string): Promise<SellerSnapshot> {
     const account = this.account(id)
+    if (officeBlocked(account.market))
+      throw new Error('롯데온은 사무실 IP 직접 접속 금지라 이 앱에서 열 수 없어요')
     const full = /^https?:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`
     if (!isHttps(full)) throw new Error('https 주소만 열 수 있어요')
     account.homeUrl = full
