@@ -193,6 +193,9 @@ export const IPC = {
   sellersAssign: 'sellers:assign',
   sellersRead: 'sellers:read',
   sellersAlertDone: 'sellers:alertDone',
+  sellersSetSetting: 'sellers:setSetting',
+  sellersExport: 'sellers:export',
+  sellersLogout: 'sellers:logout',
   sellersUpdated: 'sellers:updated', // main → renderer 이벤트
   daangnAccountsList: 'daangn:accounts:list',
   daangnAccountAdd: 'daangn:accounts:add', // 계정 추가 + 로그인(QR) 화면 보이기

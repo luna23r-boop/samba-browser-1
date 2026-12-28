@@ -75,7 +75,12 @@ import type {
   DaangnStateDto,
   DaangnTemplateDto
 } from '../shared/daangn'
-import type { SellerBounds, SellerPageKind, SellerSnapshot } from '../shared/sellers'
+import type {
+  SellerBounds,
+  SellerPageKind,
+  SellerSettings,
+  SellerSnapshot
+} from '../shared/sellers'
 import type { AiUsage } from '../shared/ai'
 import type { AuthState, WorkspaceDto } from '../shared/sync'
 import type { ExportRequest, ExportResult } from '../shared/vault'
@@ -620,6 +625,16 @@ const api = {
     read: (id?: string): Promise<IpcResult<SellerSnapshot>> => invoke(IPC.sellersRead, id),
     done: (alertId: string): Promise<IpcResult<SellerSnapshot>> =>
       invoke(IPC.sellersAlertDone, alertId),
+    setSetting: <K extends keyof SellerSettings>(
+      key: K,
+      value: SellerSettings[K]
+    ): Promise<IpcResult<SellerSnapshot>> => invoke(IPC.sellersSetSetting, key, value),
+    exportOrders: (
+      id: string,
+      kind: SellerPageKind
+    ): Promise<IpcResult<{ saved: boolean; path?: string }>> =>
+      invoke(IPC.sellersExport, id, kind),
+    logout: (id: string): Promise<IpcResult<SellerSnapshot>> => invoke(IPC.sellersLogout, id),
     onUpdated: (cb: (s: SellerSnapshot) => void): (() => void) => {
       const h = (_: unknown, s: SellerSnapshot): void => cb(s)
       ipcRenderer.on(IPC.sellersUpdated, h)
