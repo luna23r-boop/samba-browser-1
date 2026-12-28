@@ -17,7 +17,7 @@ from samba_agent.failures import FailReason
 from samba_agent.ops.events import EventLog
 from samba_agent.ops.masking import mask_text
 from samba_agent.ops.tracing import run_metadata, traced
-from samba_agent.queue.db import PAY_STARTED_STEP, Job, JobQueue
+from samba_agent.queue.db import PAY_STARTED_STEP, PHONE_BUY_STEP, Job, JobQueue
 from samba_agent.queue.tabs import TabJanitor
 from samba_agent.supervisor.approval import resume_command
 from samba_agent.wave.flags import auto_cancel_evidence
@@ -27,6 +27,10 @@ THREAD_PREFIX = 'job:'
 KAKAO_FALLBACK_MARK = '카카오페이 폰 비밀번호를 기다렸지만'
 
 _log = logging.getLogger(__name__)
+
+
+class CancelledBeforePay(Exception):
+    """결제 직전에 취소 요청을 발견했다 — 결제하지 않고 작업을 끝낸다."""
 
 
 @dataclass
@@ -231,7 +235,10 @@ class Worker:
                 job, f'{job.order_no} 폰 구매 소싱처({order.source}) — dry-run 이라 사지 않음'
             )
             return self.d.queue.get_by_id(job.id)
-        self.d.queue.progress(job.id, agent=f'phone.{order.source.lower()}', step='폰 구매')
+        if not self.d.queue.enter_purchase(
+            job.id, agent=f'phone.{order.source.lower()}', step=PHONE_BUY_STEP
+        ):
+            return self._settle_cancel(job)
         try:
             outcome, fail, line = handler(job, order)
         except Exception as exc:  # noqa: BLE001 — 처리기 예외는 사람에게 넘긴다(결제 여부는 보고 줄로 확인)
@@ -446,10 +453,12 @@ class Worker:
         job_id = state.get('job_id')
         if job_id is None:
             return
+        # 도는 중에 취소를 받았으면 결제하지 않는다 — 예전엔 '취소했습니다'라고 답하고도 그대로 샀다(2026-12-27)
+        if not self.d.queue.enter_purchase(int(job_id), agent='payer', step=PAY_STARTED_STEP):
+            raise CancelledBeforePay('취소 요청을 받아 결제하지 않았다')
         self._pay_started.add(int(job_id))
         buy = _buy_payload(state) or {}
         self._pay_cards[int(job_id)] = str(buy.get('card') or buy.get('provider') or '')
-        self.d.queue.progress(int(job_id), agent='payer', step=PAY_STARTED_STEP)
 
     def _reset_finished_thread(self, job_id: int) -> None:
         """이 job 의 스레드에 끝난(다음 노드가 없는) 체크포인트만 남아 있으면 지운다.
@@ -522,8 +531,24 @@ class Worker:
             JOB_DEADLINE.reset(token)
         return self._apply(job, out)
 
+    def _settle_cancel(self, job: Job) -> Job | None:
+        """결제 전에 취소를 받은 작업을 마감한다. 취소가 없었으면 None."""
+        if not self.d.queue.settle_cancel(job.id):
+            return None
+        if self.d.reset_thread is not None:
+            # 같은 주문을 나중에 다시 넣으면 멈춘 자리(결제 직전)가 아니라 처음부터 돌게 한다
+            try:
+                self.d.reset_thread(f'{THREAD_PREFIX}{job.id}')
+            except Exception:  # noqa: BLE001 — 정리 실패가 취소를 막지는 않는다
+                _log.exception('취소한 작업의 스레드 정리 실패: %s', job.order_no)
+        self.d.report(job, f'{job.order_no} 취소 — 결제하지 않고 멈췄다')
+        return self.d.queue.get_by_id(job.id)
+
     def _on_exception(self, job: Job, exc: Exception) -> Job:
         """그래프가 예외를 던지면 큐를 needs_ai 으로 마감하고 사유를 남긴다."""
+        cancelled = self._settle_cancel(job)
+        if cancelled is not None:
+            return cancelled
         masked = mask_text(str(exc))
         _log.exception('그래프 실행 중 예외 — %s', job.order_no)
         pay_started = job.id in self._pay_started and not self.d.dry_run
@@ -545,6 +570,10 @@ class Worker:
 
     def _apply(self, job: Job, out: dict) -> Job:
         """그래프 결과를 큐와 슬랙에 옮긴다."""
+        # 재시도·승인 대기로 가기 전에 본다 — 취소한 주문을 다시 넣지 않는다
+        cancelled = self._settle_cancel(job)
+        if cancelled is not None:
+            return cancelled
         interrupts = out.get('__interrupt__') or []
         if interrupts:
             req = interrupts[0].value
@@ -569,7 +598,10 @@ class Worker:
                 # 사용자가 자동 이행을 켰다 — 요약을 남긴 채 곧바로 승인해 이어 간다
                 self.d.report(job, f'자동 승인: {order_no} {stage}')
                 resumed = self.resume(job.key, True, 'auto-approve', stage)
-                return resumed if resumed is not None else self.d.queue.get_by_id(job.id)  # type: ignore[return-value]
+                if resumed is None:
+                    self.d.report(job, f'{order_no} 자동 승인 못 함 — 다른 주문 처리 중이거나 이미 처리됨')
+                    return self.d.queue.get_by_id(job.id)  # type: ignore[return-value]
+                return resumed
             return self.d.queue.get_by_id(job.id)  # type: ignore[return-value]
         outcome = out['outcome']
         fail = out.get('fail_reason')

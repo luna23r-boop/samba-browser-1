@@ -32,7 +32,11 @@ MAX_ATTEMPTS = 2
 # 결제 노드에 들어갔다는 표시. 이 단계에서 죽은 행은 재시작해도 다시 돌리지 않는다
 # (폰 승인이 이미 나갔을 수 있다 — 재결제 금지, 스펙 §6)
 PAY_STARTED_STEP = '결제 진행 중'
+# 폰으로 사는 소싱처 — 처리기 하나로 끝까지 가서 결제 시점을 따로 알 수 없다
+PHONE_BUY_STEP = '폰 구매'
 GIFT_FOLLOWUP_KEY = '_ssg_gift_followup'
+# 도는 중에 취소를 받았다는 표시 — 결제에 들어가기 직전에 이걸 보고 멈춘다(enter_purchase)
+CANCEL_REQUESTED_KEY = '_cancel_requested'
 # COMMIT 이 잠금에 막힐 때 다시 해 보는 횟수·간격
 COMMIT_TRIES = 5
 COMMIT_WAIT_S = 1.0
@@ -143,6 +147,12 @@ class JobQueue:
             "UPDATE jobs SET state='needs_ai', error=?, updated_at=? "
             "WHERE state='running' AND step=?",
             (FailReason.PAY_INTERRUPTED.value, _now(), PAY_STARTED_STEP),
+        )
+        # 취소를 받아 둔 채 죽은 행은 다시 사지 않는다
+        self._db.execute(
+            "UPDATE jobs SET state='cancelled', options=json_remove(options, ?), updated_at=? "
+            "WHERE state='running' AND json_extract(options, ?)=1",
+            (f'$.{CANCEL_REQUESTED_KEY}', _now(), f'$.{CANCEL_REQUESTED_KEY}'),
         )
         # 그 밖의 단계는 부수효과가 없으니 다시 집을 수 있게 되돌린다
         self._db.execute(
@@ -321,6 +331,35 @@ class JobQueue:
             (agent, step, _now(), job_id),
         )
 
+    def enter_purchase(self, job_id: int, *, agent: str, step: str) -> bool:
+        """돈이 나갈 수 있는 단계로 들어간다. 그 전에 취소를 받았으면 들어가지 않고 False.
+
+        취소 확인과 단계 기록이 한 트랜잭션이라, 취소는 이 앞(멈춤)이거나 뒤(거절)이지 그 사이로 새지 않는다.
+        """
+        with self._immediate():
+            row = self._by_id(job_id)
+            if row is None or json.loads(row['options'] or '{}').get(CANCEL_REQUESTED_KEY):
+                return False
+            self._db.execute(
+                'UPDATE jobs SET assignee_agent=?, step=?, updated_at=? WHERE id=?',
+                (agent, step, _now(), job_id),
+            )
+            return True
+
+    def settle_cancel(self, job_id: int) -> bool:
+        """도는 중에 취소를 받은 작업이면 '취소됨'으로 끝낸다. 아니면 아무것도 안 하고 False."""
+        with self._immediate():
+            row = self._by_id(job_id)
+            options = json.loads(row['options'] or '{}') if row is not None else {}
+            if not options.pop(CANCEL_REQUESTED_KEY, None):
+                return False
+            self._db.execute(
+                "UPDATE jobs SET state='cancelled', error=NULL, assignee_agent=NULL, step=NULL, "
+                'options=?, updated_at=? WHERE id=?',
+                (json.dumps(options, ensure_ascii=False), _now(), job_id),
+            )
+            return True
+
     def finish(self, job_id: int, state: JobState, *, error: str | None = None,
                gift_followup: dict[str, object] | None = None) -> None:
         """실행 종료 상태 기록."""
@@ -476,9 +515,11 @@ class JobQueue:
         두 스레드가 동시에 같은 승인 버튼을 눌러도 BEGIN IMMEDIATE 가 뒤엣놈을 기다리게 하고,
         먼저 커밋된 쪽이 state 를 running 으로 바꿔놔서 뒤엣놈은 조건에 걸려 None 을 받는다
         (스펙 리뷰 지적 — Important 3). 키는 행 id 또는 상품주문번호 — 상품주문번호에 승인 대기 행이
-        여럿이면 먼저 접수된 것부터.
+        여럿이면 먼저 접수된 것부터. 다른 작업이 도는 중이면 None — 한 번에 1건만 산다(claim 과 같은 규칙).
         """
         with self._immediate():
+            if self._db.execute("SELECT 1 FROM jobs WHERE state='running' LIMIT 1").fetchone():
+                return None
             rows = [r for r in self._rows_by_key(key) if r['state'] == 'needs_ai']
             row = next((r for r in rows if _waiting(r['step'], stage)
                         and (self.allowed_job_ids is None or r['id'] in self.allowed_job_ids)), None)
@@ -491,18 +532,34 @@ class JobQueue:
             return self._job(self._by_id(row['id']))
 
     def cancel(self, key: str) -> Job | None:
-        """살아 있는 건만 취소한다. 결제 진입 뒤 취소는 감독자가 막는다(스펙 §6).
+        """살아 있는 건만 취소한다. 상품주문번호로 부르면 그 번호의 살아 있는 행 전부를 취소한다.
 
-        상품주문번호로 부르면 그 번호의 살아 있는 행 전부를 취소한다(마지막 행을 돌려준다).
+        - 아직 안 도는 행: 바로 'cancelled'.
+        - 도는 중이고 결제 전: 표시만 남긴다(state 는 running) — enter_purchase 가 결제 직전에 멈춘다.
+        - 결제(폰 구매 포함)에 들어간 행: 취소하지 않는다(state 는 running, 표시 없음).
+        여럿이면 취소가 덜 된 행을 돌려준다 — 부른 쪽이 '취소했다'고 잘못 답하지 않게.
         """
-        live = [r for r in self._rows_by_key(key) if r['state'] in LIVE_STATES]
-        if not live:
-            return None
-        for row in live:
-            self._db.execute(
-                "UPDATE jobs SET state='cancelled', updated_at=? WHERE id=?", (_now(), row['id'])
-            )
-        return self._job(self._by_id(live[-1]['id']))
+        with self._immediate():
+            live = [r for r in self._rows_by_key(key) if r['state'] in LIVE_STATES]
+            if not live:
+                return None
+            for row in live:
+                if row['state'] != 'running':
+                    self._db.execute(
+                        "UPDATE jobs SET state='cancelled', updated_at=? WHERE id=?",
+                        (_now(), row['id']),
+                    )
+                elif not in_purchase(row['step']):
+                    options = json.loads(row['options'] or '{}')
+                    options[CANCEL_REQUESTED_KEY] = True
+                    self._db.execute(
+                        'UPDATE jobs SET options=?, updated_at=? WHERE id=?',
+                        (json.dumps(options, ensure_ascii=False), _now(), row['id']),
+                    )
+            jobs = [self._job(self._by_id(r['id'])) for r in live]
+        running = [j for j in jobs if j.state == 'running']
+        paying = [j for j in running if not j.options.get(CANCEL_REQUESTED_KEY)]
+        return (paying or running or jobs)[-1]
 
     def get(self, key: str) -> Job | None:
         """키(행 id 또는 상품주문번호)로 한 행. 상품주문번호에 행이 여럿이면 살아 있는 것 > 최근 것."""
@@ -636,6 +693,11 @@ class JobQueue:
             created_at=row['created_at'],
             updated_at=row['updated_at'],
         )
+
+
+def in_purchase(step: str | None) -> bool:
+    """돈이 나갔을 수 있는 단계인가 — 여기서는 취소를 받지 않는다."""
+    return step in (PAY_STARTED_STEP, PHONE_BUY_STEP)
 
 
 def _waiting(step: str | None, stage: str | None) -> bool:

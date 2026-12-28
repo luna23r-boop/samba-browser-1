@@ -3594,6 +3594,11 @@ try {
         snap = self._snapshot_any(a, account)
         # 판매 페이지 제목('테크 남성 플리스 조거')은 주문 상품명에 없는 성별을 담고 있다 — 나이키 사이즈표를 고를 때 같이 본다
         self._product_title = str(snap.get('product_name') or '')
+        return self._checked_qty(a, snap)
+
+    @staticmethod
+    def _checked_qty(a: Assignment, snap: dict[str, object]) -> dict[str, object]:
+        """주문서 수량이 주문 수량과 다르면 멈춘다. _snapshot 을 거치지 않고 주문서를 다시 열 때도 반드시 부른다."""
         problem = order_qty_problem(a.order.qty, snap)
         if problem:
             raise AgentFailure('fail', problem, FailReason.UNKNOWN)
@@ -6401,7 +6406,7 @@ try {
                 self.note('옵션 재선택', '진입 경로 주문서 가격 못 읽음 — 바로 들어가 다시 연다')
                 # 앞 시도의 주문서 탭을 닫는다 — 남기면 결제 단계가 '주문서 탭 2개'로 멈춘다(실기 2026-11-10 752400788766783)
                 self._close_lotteon_sheets(account)
-                snap = self._snapshot_once(a, account)
+                snap = self._checked_qty(a, self._snapshot_once(a, account))
             pno = (re.search(r'/p/product/([A-Z]{2}\d+)', a.order.product_url or '') or [None, ''])[
                 1
             ]
@@ -6416,8 +6421,11 @@ try {
                 # 자동 취소해 아무 일도 없다(실기 2026-11-10 752400788766783 4회). 롯데백화점몰 주소로 열면 바로 된다
                 self.note('옵션 재선택', '선물하기 막힘 — 롯데백화점몰(mall_no=2) 주소로 다시 연다')
                 self._close_lotteon_sheets(account)
-                snap = self._snapshot_once(
-                    a, account, {'sku': f'https://www.lotteon.com/p/product/{pno}?mall_no=2'}
+                snap = self._checked_qty(
+                    a,
+                    self._snapshot_once(
+                        a, account, {'sku': f'https://www.lotteon.com/p/product/{pno}?mall_no=2'}
+                    ),
                 )
             if snap.get('cost') is None and not snap.get('methods'):
                 raise AgentFailure(

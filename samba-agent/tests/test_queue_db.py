@@ -302,6 +302,9 @@ def test_승인_재개는_행_id_로_그_행만(q):
     resumed = q.try_start_resume('ord_B', stage='pay')
     assert resumed is not None and resumed.id == b.id and resumed.state == 'running'
     assert q.get_by_id(a.id).state == 'needs_ai'
+    # 도는 주문이 있으면 승인도 기다린다 — 한 번에 1건만 산다
+    assert q.try_start_resume('X', stage='pay') is None
+    q.finish(b.id, 'done')
     # 주문번호로 부르면 먼저 접수된 대기 행
     resumed = q.try_start_resume('X', stage='pay')
     assert resumed is not None and resumed.id == a.id
