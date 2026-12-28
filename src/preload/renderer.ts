@@ -76,6 +76,12 @@ import type {
   DaangnStateDto,
   DaangnTemplateDto
 } from '../shared/daangn'
+import type {
+  SellerBounds,
+  SellerPageKind,
+  SellerSettings,
+  SellerSnapshot
+} from '../shared/sellers'
 import type { AiUsage } from '../shared/ai'
 import type { AuthState, WorkspaceDto } from '../shared/sync'
 import type { ExportRequest, ExportResult } from '../shared/vault'
@@ -610,6 +616,35 @@ const api = {
     }
   },
   // 당근 통합 채팅함 — 채팅 본문·세션은 메인의 숨은 뷰 안에만 있고 목록 표시값만 오간다
+  sellers: {
+    list: (): Promise<IpcResult<SellerSnapshot>> => invoke(IPC.sellersList),
+    add: (market: string, label: string): Promise<IpcResult<SellerSnapshot>> =>
+      invoke(IPC.sellersAdd, market, label),
+    remove: (id: string): Promise<IpcResult<SellerSnapshot>> => invoke(IPC.sellersRemove, id),
+    show: (id: string, b: SellerBounds): Promise<IpcResult<void>> => invoke(IPC.sellersShow, id, b),
+    hide: (): Promise<IpcResult<void>> => invoke(IPC.sellersHide),
+    go: (id: string, url: string): Promise<IpcResult<SellerSnapshot>> => invoke(IPC.sellersGo, id, url),
+    assign: (id: string, kind: SellerPageKind): Promise<IpcResult<SellerSnapshot>> =>
+      invoke(IPC.sellersAssign, id, kind),
+    read: (id?: string): Promise<IpcResult<SellerSnapshot>> => invoke(IPC.sellersRead, id),
+    done: (alertId: string): Promise<IpcResult<SellerSnapshot>> =>
+      invoke(IPC.sellersAlertDone, alertId),
+    setSetting: <K extends keyof SellerSettings>(
+      key: K,
+      value: SellerSettings[K]
+    ): Promise<IpcResult<SellerSnapshot>> => invoke(IPC.sellersSetSetting, key, value),
+    exportOrders: (
+      id: string,
+      kind: SellerPageKind
+    ): Promise<IpcResult<{ saved: boolean; path?: string }>> =>
+      invoke(IPC.sellersExport, id, kind),
+    logout: (id: string): Promise<IpcResult<SellerSnapshot>> => invoke(IPC.sellersLogout, id),
+    onUpdated: (cb: (s: SellerSnapshot) => void): (() => void) => {
+      const h = (_: unknown, s: SellerSnapshot): void => cb(s)
+      ipcRenderer.on(IPC.sellersUpdated, h)
+      return () => ipcRenderer.off(IPC.sellersUpdated, h)
+    }
+  },
   daangn: {
     accountsList: (): Promise<IpcResult<DaangnAccountDto[]>> => invoke(IPC.daangnAccountsList),
     addAccount: (label: string): Promise<IpcResult<DaangnAccountDto>> =>
